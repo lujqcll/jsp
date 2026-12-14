@@ -1,5 +1,5 @@
 // Cache hors-ligne : l'appli fonctionne même sans connexion.
-const CACHE = 'objectif-v5';
+const CACHE = 'objectif-v6';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener('activate', e => {

@@ -129,13 +129,14 @@ details summary::-webkit-details-marker{display:none}
         <circle id="ringfg" cx="110" cy="110" r="94" fill="none" stroke="var(--green)" stroke-width="18" stroke-linecap="round"
           stroke-dasharray="590.6" stroke-dashoffset="590.6" style="transition:stroke-dashoffset .6s,stroke .3s"/>
       </svg>
-      <div class="c"><div class="big num" id="remain">0</div><div class="muted small" id="remainlbl">kcal restantes</div></div>
+      <div class="c"><div class="muted small">mangé</div><div class="big num" id="remain">0</div><div class="muted small" id="remainlbl">sur 0 kcal max</div></div>
     </div>
     <div class="stats">
-      <div><b class="num" id="sBudget">0</b><span>Objectif</span></div>
-      <div><b class="num" id="sEaten">0</b><span>Mangé</span></div>
-      <div><b class="num" id="sSport">0</b><span>Sport</span></div>
+      <div><b class="num" id="sBase">0</b><span>Base</span></div>
+      <div><b class="num" id="sSport" style="color:var(--blue)">+0</b><span>Bonus sport</span></div>
+      <div><b class="num" id="sBudget">0</b><span>Maximum du jour</span></div>
     </div>
+    <p class="small" id="status" style="margin:12px 0 0;text-align:center"></p>
   </div>
 
   <div class="card">
@@ -422,6 +423,8 @@ function dayTotals(day) {
 }
 // La marche (calculée depuis les pas, estimation prudente) compte en totalité ; les autres séances selon le réglage.
 function budgetFor(t, c = calc()) { return c.target + t.walk + Math.round((t.sport - t.walk) * (+S.profile.addExercise || 0)); }
+// Ce qu'une séance ajoute réellement au maximum du jour
+const bonusOf = e => e.walk ? e.kcal : Math.round(e.kcal * (+S.profile.addExercise || 0));
 
 /* ================= Gestion des journées ================= */
 const isEmpty = d => !d.entries.length;
@@ -512,7 +515,7 @@ $('fKm').oninput = () => {
 function addEntry(e) {
   S.current.entries.push({ id: uid(), t: new Date().toISOString(), ...e });
   save(); render(); haptic();
-  toast(e.type === 'sport' ? `🏃 ${fmt(e.kcal)} kcal brûlées` : `+${fmt(e.kcal)} kcal`);
+  toast(e.type === 'sport' ? `🏃 Bien joué ! +${fmt(bonusOf(e))} kcal de marge` : `${fmt(e.kcal)} kcal notées`);
 }
 function readForm() {
   const kcal = Math.round(num($('fKcal').value));
@@ -571,10 +574,14 @@ function renderToday() {
   const remain = budget - t.eaten, circ = 2 * Math.PI * 94;
   $('ringfg').style.strokeDashoffset = circ * (1 - Math.min(1, t.eaten / budget));
   $('ringfg').style.stroke = color(t.eaten, budget);
-  $('remain').textContent = fmt(Math.abs(remain));
+  $('remain').textContent = fmt(t.eaten);
   $('remain').style.color = remain < 0 ? 'var(--red)' : '';
-  $('remainlbl').textContent = remain >= 0 ? 'kcal restantes' : 'kcal au-dessus';
-  $('sBudget').textContent = fmt(budget); $('sEaten').textContent = fmt(t.eaten); $('sSport').textContent = fmt(t.sport);
+  $('remainlbl').textContent = `sur ${fmt(budget)} kcal max`;
+  $('sBase').textContent = fmt(c.target); $('sSport').textContent = '+' + fmt(budget - c.target); $('sBudget').textContent = fmt(budget);
+  // Le maximum est un plafond, pas un objectif à atteindre : rester en dessous, c'est réussi.
+  $('status').innerHTML = remain >= 0
+    ? `<span style="color:var(--green);font-weight:600">✅ Dans l'objectif</span><br><span class="muted">Encore ${fmt(remain)} kcal possibles si tu as faim. Rien d'obligatoire.</span>`
+    : `<span style="color:${color(t.eaten, budget)};font-weight:600">${fmt(-remain)} kcal au-dessus du maximum</span><br><span class="muted">Ce n'est pas grave : une journée ne change rien, c'est la moyenne qui compte.</span>`;
 
 
   const groups = { breakfast: [], lunch: [], snack: [], dinner: [], sport: [] };
@@ -582,12 +589,12 @@ function renderToday() {
   let html = '';
   for (const [k, list] of Object.entries(groups)) {
     if (!list.length) continue;
-    const label = k === 'sport' ? '🏃 Sport' : MEALS[k].join(' ');
-    const sum = list.reduce((s, e) => s + e.kcal, 0);
-    html += `<div class="mealhead row"><span class="grow">${label}</span><span class="num">${k === 'sport' ? '−' : ''}${fmt(sum)} kcal</span></div>`;
+    const label = k === 'sport' ? '🏃 Sport · ajouté à ton maximum' : MEALS[k].join(' ');
+    const sum = list.reduce((s, e) => s + (k === 'sport' ? bonusOf(e) : e.kcal), 0);
+    html += `<div class="mealhead row"><span class="grow">${label}</span><span class="num">${k === 'sport' ? '+' : ''}${fmt(sum)} kcal</span></div>`;
     html += list.map(e => `<div class="entry">
-      <div class="t"><div>${esc(e.name)}</div><div class="small muted">${fTime(e.t)}</div></div>
-      <div class="k num" style="${e.type === 'sport' ? 'color:var(--green)' : ''}">${e.type === 'sport' ? '−' : ''}${fmt(e.kcal)}</div>
+      <div class="t"><div>${esc(e.name)}</div><div class="small muted">${fTime(e.t)}${e.type === 'sport' && !e.walk && bonusOf(e) !== e.kcal ? ` · ${fmt(e.kcal)} kcal affichées` : ''}</div></div>
+      <div class="k num" style="${e.type === 'sport' ? 'color:var(--blue)' : ''}">${e.type === 'sport' ? '+' + fmt(bonusOf(e)) : fmt(e.kcal)}</div>
       <button class="x" data-del="${e.id}" aria-label="Supprimer">✕</button></div>`).join('');
   }
   $('entries').innerHTML = html || '<p class="muted small" style="margin:0">Rien de noté pour l\'instant. Ajoute ton premier repas ci-dessus 👆</p>';
@@ -605,7 +612,10 @@ $('endDayBtn').onclick = () => {
   const t = dayTotals(S.current), b = budgetFor(t);
   const diff = b - t.eaten;
   confirmSheet('Terminer la journée ?',
-    `Bilan : ${fmt(t.eaten)} kcal mangées pour un objectif de ${fmt(b)} kcal → ${diff >= 0 ? `<b style="color:var(--green)">${fmt(diff)} kcal sous l'objectif</b> 👏` : `<b style="color:var(--red)">${fmt(-diff)} kcal au-dessus</b>. Pas grave, demain est un autre jour.`}`,
+    (diff >= 0
+      ? `<b style="color:var(--green)">✅ Journée réussie !</b><br>${fmt(t.eaten)} kcal mangées, sous ton maximum de ${fmt(b)} kcal. Pas besoin de l'atteindre : en dessous, c'est gagné.`
+      : `${fmt(t.eaten)} kcal mangées, ${fmt(-diff)} kcal au-dessus de ton maximum de ${fmt(b)} kcal. Pas grave : c'est la moyenne sur la semaine qui compte.`)
+    + (t.eaten > 0 && t.eaten < 1200 ? `<br><br>Tu as peu mangé aujourd'hui. Manger trop peu fatigue et fait perdre du muscle : pas besoin de descendre aussi bas.` : ''),
     'Terminer et commencer une nouvelle journée', () => { closeDay(); toast('Journée enregistrée ✅'); });
 };
 
@@ -644,9 +654,9 @@ function renderHistory() {
       <div class="t grow"><div>${fShort(d.startedAt)}</div>
       <div class="small muted">${d.entries.length} entrée(s)${d.sport ? ` · sport ${fmt(d.sport)} kcal` : ''}</div></div>
       <div style="text-align:right"><div class="k num">${fmt(d.eaten)} <span class="muted small">/ ${fmt(d.target)}</span></div>
-      <span class="pill" style="background:color-mix(in srgb,${color(d.eaten, d.target)} 18%,transparent);color:${color(d.eaten, d.target)}">${diff >= 0 ? '−' + fmt(diff) : '+' + fmt(-diff)}</span></div>
+      <span class="pill" style="background:color-mix(in srgb,${color(d.eaten, d.target)} 18%,transparent);color:${color(d.eaten, d.target)}">${diff >= 0 ? '✓' : '+' + fmt(-diff)}</span></div>
       </summary>
-      <div style="padding:8px 0 0 4px">${d.entries.map(e => `<div class="row small" style="padding:3px 0"><span class="muted" style="width:44px">${fTime(e.t)}</span><span class="grow">${e.type === 'sport' ? '🏃 ' : ''}${esc(e.name)}</span><span class="num">${e.type === 'sport' ? '−' : ''}${fmt(e.kcal)}</span></div>`).join('')}
+      <div style="padding:8px 0 0 4px">${d.entries.map(e => `<div class="row small" style="padding:3px 0"><span class="muted" style="width:44px">${fTime(e.t)}</span><span class="grow">${e.type === 'sport' ? '🏃 ' : ''}${esc(e.name)}</span><span class="num" style="${e.type === 'sport' ? 'color:var(--blue)' : ''}">${e.type === 'sport' ? '+' : ''}${fmt(e.kcal)}</span></div>`).join('')}
       <button class="danger" style="margin-top:8px;padding:8px 12px;font-size:14px" data-delday="${d.id}">Supprimer cette journée</button></div>
     </details>`;
   }).join('') : '<p class="muted small" style="margin:0">Aucune journée terminée pour l\'instant.</p>';
