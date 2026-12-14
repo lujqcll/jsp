@@ -9,9 +9,8 @@ Une web-app (PWA) qu'on installe sur iPhone depuis Safari. Elle marche hors conn
 
 ## Fonctions
 - Objectif calorique calculé avec la formule de Mifflin-St Jeor, et le calcul détaillé dans l'onglet Profil.
-- Ajout des calories en direct (repas, protéines, calcul depuis l'étiquette pour 100 g, favoris, ajouts récents).
+- Ajout des calories en direct (repas, calcul depuis l'étiquette pour 100 g, favoris, ajouts récents).
 - Séances de sport (on peut choisir d'en ajouter la moitié au budget du jour).
-- Suivi de l'eau et des protéines.
 - **Journée non liée à minuit** : après 0 h, l'app demande à chaque ouverture si on passe à une nouvelle journée.
 - Historique : moyenne sur 7 jours, part des jours dans l'objectif, série en cours, déficit cumulé converti en kg, graphique sur 14 jours.
 - Poids : tendance lissée, courbe, date estimée pour l'objectif. L'objectif calorique se recalcule à chaque pesée.

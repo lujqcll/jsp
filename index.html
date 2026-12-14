@@ -153,7 +153,6 @@ details summary::-webkit-details-marker{display:none}
             <option value="snack">🍎 Collation</option>
             <option value="dinner">🍲 Dîner</option>
           </select>
-          <input id="fProt" inputmode="decimal" placeholder="Protéines g" style="flex:0 0 120px">
         </div>
         <details id="calcHelp" style="margin-top:8px">
           <summary class="small" style="color:var(--blue)">🧮 Calculer à partir de l'étiquette (pour 100 g)</summary>
@@ -176,21 +175,6 @@ details summary::-webkit-details-marker{display:none}
     </div>
   </div>
 
-  <div class="card">
-    <h2>Protéines</h2>
-    <div class="row small"><span class="grow num" id="protTxt"></span></div>
-    <div class="bar" style="margin-top:6px"><i id="protBar" style="background:var(--purple);width:0"></i></div>
-    <h2 style="margin-top:16px">Eau</h2>
-    <div class="row">
-      <button class="soft" id="waterMinus" style="width:46px">−</button>
-      <div class="grow">
-        <div class="small num" id="waterTxt"></div>
-        <div class="bar" style="margin-top:6px"><i id="waterBar" style="background:var(--blue);width:0"></i></div>
-      </div>
-      <button class="soft" id="waterPlus" style="width:46px">+</button>
-    </div>
-    <div class="hint">Un appui = un verre de 250 ml</div>
-  </div>
 
   <div class="card">
     <h2>Journal de la journée</h2>
@@ -252,16 +236,16 @@ details summary::-webkit-details-marker{display:none}
       <div><label class="f">Rythme</label>
         <select id="pDeficit">
           <option value="250">Doux (−250 kcal/j)</option>
-          <option value="500">Recommandé (−500 kcal/j)</option>
-          <option value="750">Soutenu (−750 kcal/j)</option>
+          <option value="500">Modéré (−500 kcal/j)</option>
+          <option value="750">Soutenu (−750 kcal/j) ✓</option>
           <option value="1000">Agressif (−1000 kcal/j)</option>
         </select></div>
     </div>
     <label class="f">Niveau d'activité (hors séances notées dans l'appli)</label>
     <select id="pActivity">
-      <option value="1.2">Sédentaire — bureau, peu de marche</option>
-      <option value="1.375">Légèrement actif — sport 1-3×/sem ou ~7 000 pas/j</option>
-      <option value="1.55">Modérément actif — sport 3-5×/sem</option>
+      <option value="1.2">Sédentaire — moins de 5 000 pas/j</option>
+      <option value="1.375">Actif au quotidien — environ 10 000 pas/j</option>
+      <option value="1.55">Modérément actif — 10 000 pas/j + sport 3-5×/sem</option>
       <option value="1.725">Très actif — sport 6-7×/sem ou métier physique</option>
     </select>
     <label class="row" style="margin-top:14px;gap:10px">
@@ -309,11 +293,11 @@ details summary::-webkit-details-marker{display:none}
 const KEY = 'objectif-kcal-v1';
 const KCAL_PER_KG = 7700; // énergie approximative d'1 kg de graisse corporelle
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const newDay = () => ({ id: uid(), startedAt: new Date().toISOString(), entries: [], water: 0 });
+const newDay = () => ({ id: uid(), startedAt: new Date().toISOString(), entries: [] });
 
 function defaultState() {
   return {
-    profile: { sex: 'M', age: 25, height: 177, weight: 90, goalWeight: 80, activity: 1.375, deficit: 500, addExercise: false },
+    profile: { sex: 'M', age: 19, height: 177, weight: 90, goalWeight: 80, activity: 1.375, deficit: 750, addExercise: false },
     current: newDay(),
     history: [],
     weights: [{ id: uid(), date: new Date().toISOString(), kg: 90 }],
@@ -351,28 +335,24 @@ function calc(p = S.profile) {
   const floored = target < floor; if (floored) target = floor;
   const realDeficit = tdee - target;
   const bmi = w / ((h / 100) ** 2);
-  const prot = Math.round(1.6 * w);                 // g/j, préserve le muscle en déficit
-  const fat = Math.round(0.8 * w);                  // g/j, minimum hormonal
-  const carbs = Math.max(0, Math.round((target - prot * 4 - fat * 9) / 4));
-  const water = Math.min(4000, Math.round(w * 35 / 250) * 250);               // ml
   const weekly = realDeficit * 7 / KCAL_PER_KG;     // kg/semaine
   const toLose = Math.max(0, w - p.goalWeight);
   const weeks = weekly > 0 ? toLose / weekly : Infinity;
-  return { bmr, tdee, target, floor, floored, realDeficit, bmi, prot, fat, carbs, water, weekly, toLose, weeks };
+  return { bmr, tdee, target, floor, floored, realDeficit, bmi, weekly, toLose, weeks };
 }
 function dayTotals(day) {
-  let eaten = 0, sport = 0, prot = 0;
-  for (const e of day.entries) { if (e.type === 'sport') sport += e.kcal; else { eaten += e.kcal; prot += e.prot || 0; } }
-  return { eaten, sport, prot };
+  let eaten = 0, sport = 0;
+  for (const e of day.entries) { if (e.type === 'sport') sport += e.kcal; else eaten += e.kcal; }
+  return { eaten, sport };
 }
 function budgetFor(sport, c = calc()) { return c.target + (S.profile.addExercise ? Math.round(sport / 2) : 0); }
 
 /* ================= Gestion des journées ================= */
-const isEmpty = d => !d.entries.length && !d.water;
+const isEmpty = d => !d.entries.length;
 function closeDay() {
   const d = S.current, t = dayTotals(d), c = calc();
   if (!isEmpty(d)) {
-    S.history.unshift({ ...d, endedAt: new Date().toISOString(), eaten: t.eaten, sport: t.sport, prot: t.prot,
+    S.history.unshift({ ...d, endedAt: new Date().toISOString(), eaten: t.eaten, sport: t.sport,
       target: budgetFor(t.sport, c), tdee: Math.round(c.tdee + t.sport) });
   }
   S.current = newDay(); S.snoozeUntil = 0; save(); render();
@@ -446,16 +426,15 @@ function readForm() {
   if (!(kcal > 0) || kcal > 10000) { toast('Entre un nombre de kcal'); $('fKcal').focus(); return null; }
   const name = $('fName').value.trim();
   if (mode === 'sport') return { type: 'sport', kcal, name: name || 'Sport' };
-  const prot = num($('fProt').value);
-  return { type: 'food', kcal, name: name || MEALS[$('fMeal').value][1], meal: $('fMeal').value, prot: prot > 0 ? prot : 0 };
+  return { type: 'food', kcal, name: name || MEALS[$('fMeal').value][1], meal: $('fMeal').value };
 }
-function resetForm() { ['fKcal', 'fName', 'fProt', 'h100', 'hG'].forEach(i => $(i).value = ''); $('calcHelp').open = false; $('fMeal').value = guessMeal(); }
+function resetForm() { ['fKcal', 'fName', 'h100', 'hG'].forEach(i => $(i).value = ''); $('calcHelp').open = false; $('fMeal').value = guessMeal(); }
 $('addForm').onsubmit = ev => { ev.preventDefault(); const e = readForm(); if (!e) return; addEntry(e); resetForm(); $('fKcal').blur(); $('fName').blur(); };
 $('favBtn').onclick = () => {
   const e = readForm(); if (!e) return;
   if (!$('fName').value.trim()) { toast('Donne un nom au favori'); $('fName').focus(); return; }
   S.favorites = S.favorites.filter(f => f.name.toLowerCase() !== e.name.toLowerCase());
-  S.favorites.unshift({ name: e.name, kcal: e.kcal, prot: e.prot || 0 });
+  S.favorites.unshift({ name: e.name, kcal: e.kcal });
   save(); renderQuick(); toast('⭐ Ajouté aux favoris');
 };
 
@@ -470,7 +449,7 @@ function quickItems() {
   const seen = new Set(out.map(f => f.name.toLowerCase()));
   for (const d of [S.current, ...S.history]) for (const e of [...d.entries].reverse()) {
     if (e.type === 'sport') continue; const k = e.name.toLowerCase();
-    if (!seen.has(k)) { seen.add(k); out.push({ name: e.name, kcal: e.kcal, prot: e.prot || 0 }); }
+    if (!seen.has(k)) { seen.add(k); out.push({ name: e.name, kcal: e.kcal }); }
     if (out.length >= 16) break;
   }
   return out;
@@ -482,7 +461,7 @@ function renderQuick() {
   $('quick').onclick = ev => {
     const b = ev.target.closest('.chip'); if (!b) return; const q = items[+b.dataset.i];
     if (mode === 'sport') addEntry({ type: 'sport', kcal: q.kcal, name: q.name });
-    else addEntry({ type: 'food', kcal: q.kcal, name: q.name, prot: q.prot || 0, meal: guessMeal() });
+    else addEntry({ type: 'food', kcal: q.kcal, name: q.name, meal: guessMeal() });
   };
 }
 
@@ -498,10 +477,6 @@ function renderToday() {
   $('remainlbl').textContent = remain >= 0 ? 'kcal restantes' : 'kcal au-dessus';
   $('sBudget').textContent = fmt(budget); $('sEaten').textContent = fmt(t.eaten); $('sSport').textContent = fmt(t.sport);
 
-  $('protTxt').innerHTML = `<b>${fmt(t.prot)} g</b> <span class="muted">/ ${c.prot} g</span>`;
-  $('protBar').style.width = Math.min(100, t.prot / c.prot * 100) + '%';
-  $('waterTxt').innerHTML = `<b>${fmt1(d.water / 1000)} L</b> <span class="muted">/ ${fmt1(c.water / 1000)} L</span>`;
-  $('waterBar').style.width = Math.min(100, d.water / c.water * 100) + '%';
 
   const groups = { breakfast: [], lunch: [], snack: [], dinner: [], sport: [] };
   d.entries.forEach(e => (e.type === 'sport' ? groups.sport : groups[e.meal || 'snack']).push(e));
@@ -512,7 +487,7 @@ function renderToday() {
     const sum = list.reduce((s, e) => s + e.kcal, 0);
     html += `<div class="mealhead row"><span class="grow">${label}</span><span class="num">${k === 'sport' ? '−' : ''}${fmt(sum)} kcal</span></div>`;
     html += list.map(e => `<div class="entry">
-      <div class="t"><div>${esc(e.name)}</div><div class="small muted">${fTime(e.t)}${e.prot ? ` · ${fmt1(e.prot)} g prot.` : ''}</div></div>
+      <div class="t"><div>${esc(e.name)}</div><div class="small muted">${fTime(e.t)}</div></div>
       <div class="k num" style="${e.type === 'sport' ? 'color:var(--green)' : ''}">${e.type === 'sport' ? '−' : ''}${fmt(e.kcal)}</div>
       <button class="x" data-del="${e.id}" aria-label="Supprimer">✕</button></div>`).join('');
   }
@@ -527,8 +502,6 @@ $('entries').onclick = ev => {
     S.current.entries = S.current.entries.filter(x => x.id !== e.id); save(); render();
   }, true);
 };
-$('waterPlus').onclick = () => { S.current.water += 250; save(); render(); haptic(); };
-$('waterMinus').onclick = () => { S.current.water = Math.max(0, S.current.water - 250); save(); render(); };
 $('endDayBtn').onclick = () => {
   const t = dayTotals(S.current), b = budgetFor(t.sport);
   const diff = b - t.eaten;
@@ -570,7 +543,7 @@ function renderHistory() {
     const diff = d.target - d.eaten;
     return `<details class="entry" style="display:block"><summary class="row">
       <div class="t grow"><div>${fShort(d.startedAt)}</div>
-      <div class="small muted">${d.entries.length} entrée(s)${d.sport ? ` · sport ${fmt(d.sport)} kcal` : ''}${d.water ? ` · ${fmt1(d.water / 1000)} L` : ''}</div></div>
+      <div class="small muted">${d.entries.length} entrée(s)${d.sport ? ` · sport ${fmt(d.sport)} kcal` : ''}</div></div>
       <div style="text-align:right"><div class="k num">${fmt(d.eaten)} <span class="muted small">/ ${fmt(d.target)}</span></div>
       <span class="pill" style="background:color-mix(in srgb,${color(d.eaten, d.target)} 18%,transparent);color:${color(d.eaten, d.target)}">${diff >= 0 ? '−' + fmt(diff) : '+' + fmt(-diff)}</span></div>
       </summary>
@@ -666,16 +639,12 @@ function renderProfile() {
     <p class="small" style="margin:8px 0 4px"><b>3. Déficit</b> — 1 kg de graisse ≈ 7 700 kcal. Manger ${fmt(p.deficit)} kcal de moins par jour :</p>
     <div class="formula">${fmt(c.tdee)} − ${fmt(p.deficit)} ≈ <b>${fmt(c.target)} kcal/jour</b><br>${fmt(c.realDeficit)} × 7 ÷ 7 700 ≈ <b>${fmt1(c.weekly)} kg perdus/semaine</b></div>
     ${c.floored ? `<p class="small" style="color:var(--orange)">⚠️ Le déficit choisi te ferait descendre sous ${c.floor} kcal : l'objectif est bloqué à ce plancher de sécurité.</p>` : ''}
-    ${c.target < c.bmr ? `<p class="small" style="color:var(--orange)">⚠️ Ton objectif est sous ton métabolisme de base : c'est dur à tenir longtemps et ça favorise la perte de muscle. Un rythme plus doux est conseillé.</p>` : ''}
-    <p class="small muted" style="margin:6px 0 12px">Pourquoi −500 est le réglage recommandé : environ 0,5 kg par semaine, soit moins de 1 % du poids du corps. C'est le rythme habituellement conseillé pour perdre surtout du gras, garder le muscle, limiter la faim et éviter l'effet yo-yo.</p>
+    ${c.target < c.bmr - 100 ? `<p class="small" style="color:var(--orange)">⚠️ Ton objectif est sous ton métabolisme de base : c'est dur à tenir longtemps et ça favorise la perte de muscle. Un rythme plus doux est conseillé.</p>` : ''}
+    <p class="small muted" style="margin:6px 0 12px">Pourquoi −750 : environ 0,7 kg par semaine, soit moins de 1 % du poids du corps par semaine. C'est la limite haute habituellement conseillée : on perd vite, mais surtout du gras, sans trop perdre de muscle ni avoir une faim permanente. Au-delà, le risque d'abandon et d'effet yo-yo augmente.</p>
     <div class="kv"><span>IMC</span><span class="num">${fmt1(c.bmi)} <span class="muted small">(${bmiCat})</span></span></div>
-    <div class="kv"><span>Protéines</span><span class="num">${c.prot} g <span class="muted small">(1,6 g/kg, protège le muscle)</span></span></div>
-    <div class="kv"><span>Lipides</span><span class="num">≥ ${c.fat} g <span class="muted small">(0,8 g/kg)</span></span></div>
-    <div class="kv"><span>Glucides</span><span class="num">~${c.carbs} g <span class="muted small">(le reste)</span></span></div>
-    <div class="kv"><span>Eau</span><span class="num">${fmt1(c.water / 1000)} L <span class="muted small">(35 ml/kg)</span></span></div>
     <div class="kv"><span>Pour atteindre ${fmt1(p.goalWeight)} kg</span><span class="num">${isFinite(c.weeks) && c.toLose > 0 ? '≈ ' + Math.ceil(c.weeks) + ' semaines' : '—'}</span></div>
     <p class="hint">L'objectif se recalcule à chaque pesée : plus tu maigris, moins ton corps dépense. Si ton poids ne baisse pas pendant 2 à 3 semaines alors que tu respectes l'objectif, passe au niveau d'activité inférieur.</p>`;
-  $('favList').innerHTML = S.favorites.length ? S.favorites.map((f, i) => `<div class="entry"><div class="t"><div>⭐ ${esc(f.name)}</div>${f.prot ? `<div class="small muted">${fmt1(f.prot)} g prot.</div>` : ''}</div><div class="k num">${fmt(f.kcal)}</div><button class="x" data-delfav="${i}">✕</button></div>`).join('') : '<p class="muted small" style="margin:0">Aucun favori.</p>';
+  $('favList').innerHTML = S.favorites.length ? S.favorites.map((f, i) => `<div class="entry"><div class="t"><div>⭐ ${esc(f.name)}</div></div><div class="k num">${fmt(f.kcal)}</div><button class="x" data-delfav="${i}">✕</button></div>`).join('') : '<p class="muted small" style="margin:0">Aucun favori.</p>';
 }
 for (const [id, k] of Object.entries(pFields)) $(id).addEventListener('change', () => {
   let v = $(id).value;
@@ -725,8 +694,8 @@ window.addEventListener('pageshow', checkNewDay);
 if (!localStorage.getItem(KEY + '-welcomed')) {
   localStorage.setItem(KEY + '-welcomed', '1');
   setTimeout(() => openSheet(`<h3>👋 Bienvenue</h3>
-    <p style="margin:0 0 8px">Ton objectif de départ est de <b>${fmt(calc().target)} kcal/jour</b>, calculé pour un homme de 90 kg et 1,77 m, légèrement actif.</p>
-    <p class="muted small" style="margin:0">Va dans <b>Profil</b> pour mettre ton âge exact et ton niveau d'activité : l'objectif s'ajustera et tu y trouveras le calcul détaillé.</p>
+    <p style="margin:0 0 8px">Ton objectif de départ est de <b>${fmt(calc().target)} kcal/jour</b>, calculé pour un homme de 19 ans, 90 kg et 1,77 m, qui marche environ 10 000 pas par jour.</p>
+    <p class="muted small" style="margin:0">Va dans <b>Profil</b> pour voir le calcul détaillé ou changer tes réglages : l'objectif s'ajuste tout seul.</p>
     <div class="btns"><button id="wOk">C'est parti</button><button class="soft" id="wProf">Ouvrir mon profil</button></div>`), 300);
   document.addEventListener('click', function h(e) {
     if (e.target.id === 'wOk') { closeSheet(); document.removeEventListener('click', h); }
