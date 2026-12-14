@@ -167,6 +167,13 @@ details summary::-webkit-details-marker{display:none}
           <div class="hint">Le total se met automatiquement dans le champ kcal.</div>
         </details>
       </div>
+      <div id="sportExtra" style="display:none;margin-top:8px">
+        <div class="row">
+          <input id="fSteps" inputmode="numeric" pattern="[0-9]*" placeholder="🚶 Nombre de pas" class="num">
+          <span class="muted small" id="stepsKcal" style="white-space:nowrap"></span>
+        </div>
+        <div class="hint">Pour la marche, entre tes pas : les kcal sont calculées pour toi et ajoutées en totalité à ton objectif. Pour une autre séance, mets directement les kcal.</div>
+      </div>
       <div class="row" style="margin-top:10px">
         <button type="submit" class="grow">Ajouter</button>
         <button type="button" class="soft" id="favBtn" title="Ajouter aux favoris">☆</button>
@@ -244,18 +251,20 @@ details summary::-webkit-details-marker{display:none}
           <option value="1000">Agressif (−1000 kcal/j)</option>
         </select></div>
     </div>
-    <label class="f">Niveau d'activité (hors séances notées dans l'appli)</label>
+    <label class="f">Niveau d'activité de base</label>
     <select id="pActivity">
-      <option value="1.2">Sédentaire — moins de 5 000 pas/j</option>
-      <option value="1.375">Actif au quotidien — environ 10 000 pas/j</option>
-      <option value="1.55">Modérément actif — 10 000 pas/j + sport 3-5×/sem</option>
+      <option value="1.2">Sédentaire — je note ma marche moi-même ✓</option>
+      <option value="1.375">Actif au quotidien — 10 000 pas/j inclus d'office</option>
+      <option value="1.55">Modérément actif — marche + sport 3-5×/sem inclus</option>
       <option value="1.725">Très actif — sport 6-7×/sem ou métier physique</option>
     </select>
-    <label class="row" style="margin-top:14px;gap:10px">
-      <input type="checkbox" id="pAddEx" style="width:22px;height:22px;flex:none;-webkit-appearance:checkbox;appearance:auto">
-      <span class="small">Ajouter <b>la moitié</b> des calories de sport notées à mon objectif du jour</span>
-    </label>
-    <div class="hint">Les montres et applis surestiment souvent les calories brûlées, d'où la moitié seulement. Décoché, le sport accélère simplement ta perte de poids.</div>
+    <label class="f">Autres séances (hors marche) ajoutées à mon objectif du jour</label>
+    <select id="pAddEx">
+      <option value="0">Rien : le sport accélère seulement la perte</option>
+      <option value="0.5">La moitié des kcal notées (conseillé)</option>
+      <option value="1">Toutes les kcal notées</option>
+    </select>
+    <div class="hint">La marche notée avec tes pas s'ajoute toujours en totalité : le calcul est déjà prudent. Pour les autres séances, les montres et applis surestiment souvent les calories, d'où la moitié par défaut.</div>
   </div>
 
   <div class="card" id="calcCard"></div>
@@ -300,7 +309,7 @@ const newDay = () => ({ id: uid(), startedAt: new Date().toISOString(), entries:
 
 function defaultState() {
   return {
-    profile: { sex: 'M', age: 19, height: 177, weight: 90, goalWeight: 80, activity: 1.375, deficit: 750, addExercise: false },
+    profile: { sex: 'M', age: 19, height: 177, weight: 90, goalWeight: 80, activity: 1.2, deficit: 750, addExercise: 0.5, v: 2 },
     current: newDay(),
     history: [],
     weights: [{ id: uid(), date: new Date().toISOString(), kg: 90 }],
@@ -311,6 +320,12 @@ function defaultState() {
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY)) || defaultState(); } catch { S = defaultState(); }
 S = Object.assign(defaultState(), S);
+// v2 : la marche n'est plus incluse dans le niveau d'activité, elle se note dans « Sport »
+function migrate(st) {
+  if ((st.profile.v || 1) < 2) { st.profile.activity = 1.2; st.profile.addExercise = 0.5; st.profile.v = 2; }
+  return st;
+}
+migrate(S);
 /* Synchronisation : dans l'artifact claude.ai, les données sont gardées dans ton espace privé
    (data/users/<ton id>/), invisible même pour le propriétaire de la page. localStorage sert de cache. */
 let db = null, base = null, writing = false, pending = false, saveT = null;
@@ -357,7 +372,7 @@ async function initSync() {
         remote.current.entries.push(...S.current.entries.filter(e => !ids.has(e.id)));
       }
       remote.history = ds.docs.map(x => plain(x.data())).sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt));
-      S = remote; save(); render(); checkNewDay();
+      S = migrate(remote); save(); render(); checkNewDay();
     } else {
       await pushAll(); // première ouverture : on envoie ce qui existe déjà sur l'appareil
     }
@@ -395,11 +410,12 @@ function calc(p = S.profile) {
   return { bmr, tdee, target, floor, floored, realDeficit, bmi, weekly, toLose, weeks };
 }
 function dayTotals(day) {
-  let eaten = 0, sport = 0;
-  for (const e of day.entries) { if (e.type === 'sport') sport += e.kcal; else eaten += e.kcal; }
-  return { eaten, sport };
+  let eaten = 0, sport = 0, walk = 0;
+  for (const e of day.entries) { if (e.type === 'sport') { sport += e.kcal; if (e.walk) walk += e.kcal; } else eaten += e.kcal; }
+  return { eaten, sport, walk };
 }
-function budgetFor(sport, c = calc()) { return c.target + (S.profile.addExercise ? Math.round(sport / 2) : 0); }
+// La marche (calculée depuis les pas, estimation prudente) compte en totalité ; les autres séances selon le réglage.
+function budgetFor(t, c = calc()) { return c.target + t.walk + Math.round((t.sport - t.walk) * (+S.profile.addExercise || 0)); }
 
 /* ================= Gestion des journées ================= */
 const isEmpty = d => !d.entries.length;
@@ -407,7 +423,7 @@ function closeDay() {
   const d = S.current, t = dayTotals(d), c = calc();
   if (!isEmpty(d)) {
     S.history.unshift({ ...d, endedAt: new Date().toISOString(), eaten: t.eaten, sport: t.sport,
-      target: budgetFor(t.sport, c), tdee: Math.round(c.tdee + t.sport) });
+      target: budgetFor(t, c), tdee: Math.round(c.tdee + t.sport) });
     pushDay(S.history[0]);
   }
   S.current = newDay(); S.snoozeUntil = 0; save(); render();
@@ -461,6 +477,7 @@ $('addMode').onclick = e => {
   mode = b.dataset.m;
   [...$('addMode').children].forEach(x => x.classList.toggle('on', x === b));
   $('foodExtra').style.display = mode === 'food' ? '' : 'none';
+  $('sportExtra').style.display = mode === 'sport' ? '' : 'none';
   $('fName').placeholder = mode === 'food' ? 'Ex : sandwich poulet' : 'Ex : 30 min de course';
   $('favBtn').style.display = mode === 'food' ? '' : 'none';
   renderQuick();
@@ -470,6 +487,13 @@ function helperCalc() {
   if (a > 0 && g > 0) $('fKcal').value = Math.round(a * g / 100);
 }
 $('h100').oninput = helperCalc; $('hG').oninput = helperCalc;
+// Marche : longueur de pas ≈ 0,415 × taille ; coût net ≈ 0,5 kcal par kg et par km
+const stepsToKcal = n => Math.round(n * S.profile.height * 0.415 / 100000 * 0.5 * S.profile.weight);
+$('fSteps').oninput = () => {
+  const n = Math.round(num($('fSteps').value));
+  if (n > 0) { $('fKcal').value = stepsToKcal(n); $('stepsKcal').textContent = `≈ ${fmt1(n * S.profile.height * 0.415 / 100000)} km`; }
+  else { $('stepsKcal').textContent = ''; }
+};
 
 function addEntry(e) {
   S.current.entries.push({ id: uid(), t: new Date().toISOString(), ...e });
@@ -480,10 +504,14 @@ function readForm() {
   const kcal = Math.round(num($('fKcal').value));
   if (!(kcal > 0) || kcal > 10000) { toast('Entre un nombre de kcal'); $('fKcal').focus(); return null; }
   const name = $('fName').value.trim();
-  if (mode === 'sport') return { type: 'sport', kcal, name: name || 'Sport' };
+  if (mode === 'sport') {
+    const steps = Math.round(num($('fSteps').value));
+    if (steps > 0) return { type: 'sport', walk: true, steps, kcal, name: name || `Marche — ${fmt(steps)} pas` };
+    return { type: 'sport', kcal, name: name || 'Sport' };
+  }
   return { type: 'food', kcal, name: name || MEALS[$('fMeal').value][1], meal: $('fMeal').value };
 }
-function resetForm() { ['fKcal', 'fName', 'h100', 'hG'].forEach(i => $(i).value = ''); $('calcHelp').open = false; $('fMeal').value = guessMeal(); }
+function resetForm() { ['fKcal', 'fName', 'h100', 'hG', 'fSteps'].forEach(i => $(i).value = ''); $('stepsKcal').textContent = ''; $('calcHelp').open = false; $('fMeal').value = guessMeal(); }
 $('addForm').onsubmit = ev => { ev.preventDefault(); const e = readForm(); if (!e) return; addEntry(e); resetForm(); $('fKcal').blur(); $('fName').blur(); };
 $('favBtn').onclick = () => {
   const e = readForm(); if (!e) return;
@@ -515,7 +543,7 @@ function renderQuick() {
   $('quick').innerHTML = items.map((q, i) => `<button class="chip" data-i="${i}">${q.fav ? '⭐ ' : ''}${esc(q.name)}<small>${fmt(q.kcal)}</small></button>`).join('');
   $('quick').onclick = ev => {
     const b = ev.target.closest('.chip'); if (!b) return; const q = items[+b.dataset.i];
-    if (mode === 'sport') addEntry({ type: 'sport', kcal: q.kcal, name: q.name });
+    if (mode === 'sport') addEntry(q.walk ? { type: 'sport', walk: true, steps: q.steps, kcal: stepsToKcal(q.steps), name: q.name } : { type: 'sport', kcal: q.kcal, name: q.name });
     else addEntry({ type: 'food', kcal: q.kcal, name: q.name, meal: guessMeal() });
   };
 }
@@ -523,7 +551,7 @@ function renderQuick() {
 /* ================= Rendu : Aujourd'hui ================= */
 function color(eaten, budget) { return eaten <= budget ? 'var(--green)' : eaten <= budget * 1.1 ? 'var(--orange)' : 'var(--red)'; }
 function renderToday() {
-  const c = calc(), d = S.current, t = dayTotals(d), budget = budgetFor(t.sport, c);
+  const c = calc(), d = S.current, t = dayTotals(d), budget = budgetFor(t, c);
   const remain = budget - t.eaten, circ = 2 * Math.PI * 94;
   $('ringfg').style.strokeDashoffset = circ * (1 - Math.min(1, t.eaten / budget));
   $('ringfg').style.stroke = color(t.eaten, budget);
@@ -558,7 +586,7 @@ $('entries').onclick = ev => {
   }, true);
 };
 $('endDayBtn').onclick = () => {
-  const t = dayTotals(S.current), b = budgetFor(t.sport);
+  const t = dayTotals(S.current), b = budgetFor(t);
   const diff = b - t.eaten;
   confirmSheet('Terminer la journée ?',
     `Bilan : ${fmt(t.eaten)} kcal mangées pour un objectif de ${fmt(b)} kcal → ${diff >= 0 ? `<b style="color:var(--green)">${fmt(diff)} kcal sous l'objectif</b> 👏` : `<b style="color:var(--red)">${fmt(-diff)} kcal au-dessus</b>. Pas grave, demain est un autre jour.`}`,
@@ -680,7 +708,7 @@ const pFields = { pSex: 'sex', pAge: 'age', pHeight: 'height', pWeight: 'weight'
 function renderProfile() {
   const p = S.profile, c = calc();
   for (const [id, k] of Object.entries(pFields)) if (document.activeElement !== $(id)) $(id).value = p[k];
-  $('pAddEx').checked = !!p.addExercise;
+  $('pAddEx').value = String(+p.addExercise || 0);
   const actLabel = $('pActivity').selectedOptions[0]?.textContent.split(' — ')[0] || '';
   const bmiCat = c.bmi < 18.5 ? 'insuffisance pondérale' : c.bmi < 25 ? 'corpulence normale' : c.bmi < 30 ? 'surpoids' : 'obésité';
   $('calcCard').innerHTML = `
@@ -694,7 +722,9 @@ function renderProfile() {
     <p class="small" style="margin:8px 0 4px"><b>3. Déficit</b> — 1 kg de graisse ≈ 7 700 kcal. Manger ${fmt(p.deficit)} kcal de moins par jour :</p>
     <div class="formula">${fmt(c.tdee)} − ${fmt(p.deficit)} ≈ <b>${fmt(c.target)} kcal/jour</b><br>${fmt(c.realDeficit)} × 7 ÷ 7 700 ≈ <b>${fmt1(c.weekly)} kg perdus/semaine</b></div>
     ${c.floored ? `<p class="small" style="color:var(--orange)">⚠️ Le déficit choisi te ferait descendre sous ${c.floor} kcal : l'objectif est bloqué à ce plancher de sécurité.</p>` : ''}
-    ${c.target < c.bmr - 100 ? `<p class="small" style="color:var(--orange)">⚠️ Ton objectif est sous ton métabolisme de base : c'est dur à tenir longtemps et ça favorise la perte de muscle. Un rythme plus doux est conseillé.</p>` : ''}
+    <p class="small" style="margin:8px 0 4px"><b>4. Marche et sport</b> — ce que tu notes chaque jour s'ajoute à cet objectif. Exemple avec 10 000 pas :</p>
+    <div class="formula">10 000 pas ≈ ${fmt1(10000 * p.height * 0.415 / 100000)} km × 0,5 × ${fmt1(p.weight)} kg<br>≈ ${fmt(stepsToKcal(10000))} kcal → objectif du jour ≈ <b>${fmt(c.target + stepsToKcal(10000))} kcal</b></div>
+    ${p.activity <= 1.2 && c.target < c.bmr ? `<p class="small" style="color:var(--orange)">⚠️ Sans marche ni sport, ${fmt(c.target)} kcal est sous ton métabolisme de base. Pense bien à noter tes pas : ils remontent ton objectif du jour.</p>` : c.target < c.bmr - 100 ? `<p class="small" style="color:var(--orange)">⚠️ Ton objectif est sous ton métabolisme de base : c'est dur à tenir longtemps et ça favorise la perte de muscle. Un rythme plus doux est conseillé.</p>` : ''}
     <p class="small muted" style="margin:6px 0 12px">Pourquoi −750 : environ 0,7 kg par semaine, soit moins de 1 % du poids du corps par semaine. C'est la limite haute habituellement conseillée : on perd vite, mais surtout du gras, sans trop perdre de muscle ni avoir une faim permanente. Au-delà, le risque d'abandon et d'effet yo-yo augmente.</p>
     <div class="kv"><span>IMC</span><span class="num">${fmt1(c.bmi)} <span class="muted small">(${bmiCat})</span></span></div>
     <div class="kv"><span>Pour atteindre ${fmt1(p.goalWeight)} kg</span><span class="num">${isFinite(c.weeks) && c.toLose > 0 ? '≈ ' + Math.ceil(c.weeks) + ' semaines' : '—'}</span></div>
@@ -709,7 +739,7 @@ for (const [id, k] of Object.entries(pFields)) $(id).addEventListener('change', 
   if (k === 'weight') S.weights.push({ id: uid(), date: new Date().toISOString(), kg: v });
   save(); render(); toast(`Objectif : ${fmt(calc().target)} kcal/j`);
 });
-$('pAddEx').onchange = () => { S.profile.addExercise = $('pAddEx').checked; save(); render(); };
+$('pAddEx').onchange = () => { S.profile.addExercise = +$('pAddEx').value; save(); render(); };
 $('favList').onclick = ev => { const b = ev.target.closest('[data-delfav]'); if (!b) return; S.favorites.splice(+b.dataset.delfav, 1); save(); render(); };
 
 $('exportBtn').onclick = async () => {
@@ -729,7 +759,7 @@ $('importFile').onchange = async () => {
   try {
     const data = JSON.parse(await f.text());
     if (!data.profile || !data.current) throw 0;
-    confirmSheet('Restaurer la sauvegarde ?', 'Tes données actuelles seront remplacées.', 'Restaurer', () => { const old = S.history.map(d => d.id); S = Object.assign(defaultState(), data); save(); pushAll(old); render(); toast('Sauvegarde restaurée ✅'); });
+    confirmSheet('Restaurer la sauvegarde ?', 'Tes données actuelles seront remplacées.', 'Restaurer', () => { const old = S.history.map(d => d.id); S = migrate(Object.assign(defaultState(), data)); save(); pushAll(old); render(); toast('Sauvegarde restaurée ✅'); });
   } catch { toast('Fichier invalide'); }
   $('importFile').value = '';
 };
@@ -754,7 +784,7 @@ window.addEventListener('pageshow', checkNewDay);
 let welcomed = true; try { welcomed = !!localStorage.getItem(KEY + '-welcomed'); localStorage.setItem(KEY + '-welcomed', '1'); } catch {}
 if (!welcomed) {
   setTimeout(() => openSheet(`<h3>👋 Bienvenue</h3>
-    <p style="margin:0 0 8px">Ton objectif de départ est de <b>${fmt(calc().target)} kcal/jour</b>, calculé pour un homme de 19 ans, 90 kg et 1,77 m, qui marche environ 10 000 pas par jour.</p>
+    <p style="margin:0 0 8px">Ton objectif de départ est de <b>${fmt(calc().target)} kcal/jour</b>, calculé pour un homme de 19 ans, 90 kg et 1,77 m, sans compter la marche. Note tes pas dans « Sport » : ils s'ajoutent à l'objectif du jour.</p>
     <p class="muted small" style="margin:0">Va dans <b>Profil</b> pour voir le calcul détaillé ou changer tes réglages : l'objectif s'ajuste tout seul.</p>
     <div class="btns"><button id="wOk">C'est parti</button><button class="soft" id="wProf">Ouvrir mon profil</button></div>`), 300);
   document.addEventListener('click', function h(e) {
