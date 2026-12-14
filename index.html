@@ -175,7 +175,7 @@ details summary::-webkit-details-marker{display:none}
         </div>
         <div class="small muted" id="stepsKcal" style="margin-top:4px"></div>
         <div class="hint">Marche : entre tes <b>pas</b> ou les <b>km</b> affichés par le tapis. Les kcal sont calculées pour toi et comptent en totalité.<br>
-        Si tu n'as que les kcal du tapis ou d'une machine, mets-les directement dans « kcal » : elles comptent selon ton réglage du Profil (la moitié par défaut).</div>
+        Si tu n'as que les kcal du tapis ou d'une machine, mets-les directement dans « kcal » : elles comptent selon ton réglage du Profil (les 3/4 par défaut).</div>
       </div>
       <div class="row" style="margin-top:10px">
         <button type="submit" class="grow">Ajouter</button>
@@ -264,10 +264,11 @@ details summary::-webkit-details-marker{display:none}
     <label class="f">Autres séances (hors marche) ajoutées à mon objectif du jour</label>
     <select id="pAddEx">
       <option value="0">Rien : le sport accélère seulement la perte</option>
-      <option value="0.5">La moitié des kcal notées (conseillé)</option>
+      <option value="0.5">La moitié des kcal notées (prudent)</option>
+      <option value="0.75">Les 3/4 des kcal notées (conseillé)</option>
       <option value="1">Toutes les kcal notées</option>
     </select>
-    <div class="hint">La marche notée avec tes pas s'ajoute toujours en totalité : le calcul est déjà prudent. Pour les autres séances, les montres et applis surestiment souvent les calories, d'où la moitié par défaut.</div>
+    <div class="hint">La marche notée avec tes pas s'ajoute toujours en totalité : le calcul est déjà prudent. Pour les autres séances, on retire 1/4 des kcal affichées : les machines et montres comptent aussi ce que tu brûlerais au repos pendant la séance, et surestiment souvent un peu.</div>
   </div>
 
   <div class="card" id="calcCard"></div>
@@ -312,7 +313,7 @@ const newDay = () => ({ id: uid(), startedAt: new Date().toISOString(), entries:
 
 function defaultState() {
   return {
-    profile: { sex: 'M', age: 19, height: 177, weight: 90, goalWeight: 80, activity: 1.2, deficit: 750, addExercise: 0.5, v: 2 },
+    profile: { sex: 'M', age: 19, height: 177, weight: 90, goalWeight: 80, activity: 1.2, deficit: 750, addExercise: 0.75, v: 3 },
     current: newDay(),
     history: [],
     weights: [{ id: uid(), date: new Date().toISOString(), kg: 90 }],
@@ -326,6 +327,8 @@ S = Object.assign(defaultState(), S);
 // v2 : la marche n'est plus incluse dans le niveau d'activité, elle se note dans « Sport »
 function migrate(st) {
   if ((st.profile.v || 1) < 2) { st.profile.activity = 1.2; st.profile.addExercise = 0.5; st.profile.v = 2; }
+  // v3 : 3/4 des kcal des séances au lieu de la moitié
+  if (st.profile.v < 3) { if (st.profile.addExercise === 0.5) st.profile.addExercise = 0.75; st.profile.v = 3; }
   return st;
 }
 migrate(S);
