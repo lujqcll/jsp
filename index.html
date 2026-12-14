@@ -169,10 +169,13 @@ details summary::-webkit-details-marker{display:none}
       </div>
       <div id="sportExtra" style="display:none;margin-top:8px">
         <div class="row">
-          <input id="fSteps" inputmode="numeric" pattern="[0-9]*" placeholder="🚶 Nombre de pas" class="num">
-          <span class="muted small" id="stepsKcal" style="white-space:nowrap"></span>
+          <input id="fSteps" inputmode="numeric" pattern="[0-9]*" placeholder="🚶 Pas" class="num">
+          <span class="muted small">ou</span>
+          <input id="fKm" inputmode="decimal" placeholder="🛤️ Km (tapis)" class="num">
         </div>
-        <div class="hint">Pour la marche, entre tes pas : les kcal sont calculées pour toi et ajoutées en totalité à ton objectif. Pour une autre séance, mets directement les kcal.</div>
+        <div class="small muted" id="stepsKcal" style="margin-top:4px"></div>
+        <div class="hint">Marche : entre tes <b>pas</b> ou les <b>km</b> affichés par le tapis. Les kcal sont calculées pour toi et comptent en totalité.<br>
+        Si tu n'as que les kcal du tapis ou d'une machine, mets-les directement dans « kcal » : elles comptent selon ton réglage du Profil (la moitié par défaut).</div>
       </div>
       <div class="row" style="margin-top:10px">
         <button type="submit" class="grow">Ajouter</button>
@@ -489,9 +492,17 @@ function helperCalc() {
 $('h100').oninput = helperCalc; $('hG').oninput = helperCalc;
 // Marche : longueur de pas ≈ 0,415 × taille ; coût net ≈ 0,5 kcal par kg et par km
 const stepsToKcal = n => Math.round(n * S.profile.height * 0.415 / 100000 * 0.5 * S.profile.weight);
+const kmToKcal = km => Math.round(km * 0.5 * S.profile.weight);
 $('fSteps').oninput = () => {
+  $('fKm').value = '';
   const n = Math.round(num($('fSteps').value));
-  if (n > 0) { $('fKcal').value = stepsToKcal(n); $('stepsKcal').textContent = `≈ ${fmt1(n * S.profile.height * 0.415 / 100000)} km`; }
+  if (n > 0) { $('fKcal').value = stepsToKcal(n); $('stepsKcal').textContent = `≈ ${fmt1(n * S.profile.height * 0.415 / 100000)} km → ${fmt(stepsToKcal(n))} kcal`; }
+  else { $('stepsKcal').textContent = ''; }
+};
+$('fKm').oninput = () => {
+  $('fSteps').value = '';
+  const km = num($('fKm').value);
+  if (km > 0) { $('fKcal').value = kmToKcal(km); $('stepsKcal').textContent = `${fmt1(km)} km × 0,5 × ${fmt1(S.profile.weight)} kg → ${fmt(kmToKcal(km))} kcal`; }
   else { $('stepsKcal').textContent = ''; }
 };
 
@@ -507,11 +518,13 @@ function readForm() {
   if (mode === 'sport') {
     const steps = Math.round(num($('fSteps').value));
     if (steps > 0) return { type: 'sport', walk: true, steps, kcal, name: name || `Marche — ${fmt(steps)} pas` };
+    const km = num($('fKm').value);
+    if (km > 0) return { type: 'sport', walk: true, km, kcal, name: name || `Tapis — ${fmt1(km)} km` };
     return { type: 'sport', kcal, name: name || 'Sport' };
   }
   return { type: 'food', kcal, name: name || MEALS[$('fMeal').value][1], meal: $('fMeal').value };
 }
-function resetForm() { ['fKcal', 'fName', 'h100', 'hG', 'fSteps'].forEach(i => $(i).value = ''); $('stepsKcal').textContent = ''; $('calcHelp').open = false; $('fMeal').value = guessMeal(); }
+function resetForm() { ['fKcal', 'fName', 'h100', 'hG', 'fSteps', 'fKm'].forEach(i => $(i).value = ''); $('stepsKcal').textContent = ''; $('calcHelp').open = false; $('fMeal').value = guessMeal(); }
 $('addForm').onsubmit = ev => { ev.preventDefault(); const e = readForm(); if (!e) return; addEntry(e); resetForm(); $('fKcal').blur(); $('fName').blur(); };
 $('favBtn').onclick = () => {
   const e = readForm(); if (!e) return;
@@ -543,7 +556,7 @@ function renderQuick() {
   $('quick').innerHTML = items.map((q, i) => `<button class="chip" data-i="${i}">${q.fav ? '⭐ ' : ''}${esc(q.name)}<small>${fmt(q.kcal)}</small></button>`).join('');
   $('quick').onclick = ev => {
     const b = ev.target.closest('.chip'); if (!b) return; const q = items[+b.dataset.i];
-    if (mode === 'sport') addEntry(q.walk ? { type: 'sport', walk: true, steps: q.steps, kcal: stepsToKcal(q.steps), name: q.name } : { type: 'sport', kcal: q.kcal, name: q.name });
+    if (mode === 'sport') addEntry(q.walk ? { type: 'sport', walk: true, steps: q.steps, km: q.km, kcal: q.km ? kmToKcal(q.km) : stepsToKcal(q.steps), name: q.name } : { type: 'sport', kcal: q.kcal, name: q.name });
     else addEntry({ type: 'food', kcal: q.kcal, name: q.name, meal: guessMeal() });
   };
 }
