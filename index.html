@@ -13,6 +13,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
 <title>Objectif</title>
+<meta name="claude:search" content="Application mobile de suivi des calories pour perdre du poids. On note ce qu'on mange et le sport au fil de la journée, un anneau montre les calories restantes, avec historique des journées et courbe de poids. Ressemble à une appli de type compteur de calories iOS.">
 <style>
 :root{
   --bg:#f2f2f7;--card:#fff;--text:#1c1c1e;--muted:#6e6e73;--line:#e5e5ea;
@@ -20,9 +21,11 @@
   --ring-bg:#e5e5ea;--radius:16px;
 }
 @media (prefers-color-scheme:dark){
-  :root{--bg:#000;--card:#1c1c1e;--text:#f2f2f7;--muted:#98989f;--line:#2c2c2e;
+  :root:not([data-theme=light]){--bg:#000;--card:#1c1c1e;--text:#f2f2f7;--muted:#98989f;--line:#2c2c2e;
   --green:#32d74b;--orange:#ff9f0a;--red:#ff453a;--blue:#0a84ff;--purple:#bf5af2;--ring-bg:#2c2c2e}
 }
+:root[data-theme=dark]{--bg:#000;--card:#1c1c1e;--text:#f2f2f7;--muted:#98989f;--line:#2c2c2e;
+  --green:#32d74b;--orange:#ff9f0a;--red:#ff453a;--blue:#0a84ff;--purple:#bf5af2;--ring-bg:#2c2c2e}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--text);
   font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif}
@@ -265,7 +268,7 @@ details summary::-webkit-details-marker{display:none}
 
   <div class="card">
     <h2>Données</h2>
-    <p class="small muted" style="margin-top:0">Tout est enregistré sur ton iPhone, rien n'est envoyé ailleurs. Fais une sauvegarde de temps en temps.</p>
+    <p class="small muted" style="margin-top:0" id="dataTxt">Tout est enregistré sur ton iPhone, rien n'est envoyé ailleurs. Fais une sauvegarde de temps en temps.</p>
     <div class="row">
       <button class="soft grow" id="exportBtn">Sauvegarder</button>
       <button class="soft grow" id="importBtn">Restaurer</button>
@@ -308,7 +311,58 @@ function defaultState() {
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY)) || defaultState(); } catch { S = defaultState(); }
 S = Object.assign(defaultState(), S);
-const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+/* Synchronisation : dans l'artifact claude.ai, les données sont gardées dans ton espace privé
+   (data/users/<ton id>/), invisible même pour le propriétaire de la page. localStorage sert de cache. */
+let db = null, base = null, writing = false, pending = false, saveT = null;
+const plain = o => JSON.parse(JSON.stringify(o));
+function mainData() { const { history, ...rest } = S; return plain(rest); }
+async function pushMain() {
+  if (!db) return; if (writing) { pending = true; return; }
+  writing = true;
+  try { await db.doc(base + '/app').set(mainData()); } catch (e) { console.warn('sync', e); }
+  writing = false; if (pending) { pending = false; pushMain(); }
+}
+const pushDay = d => { if (db) db.doc(base + '/lists/days/' + d.id).set(plain(d)).catch(e => console.warn(e)); };
+const delDay = id => { if (db) db.doc(base + '/lists/days/' + id).delete().catch(e => console.warn(e)); };
+async function pushAll(oldIds = []) {
+  if (!db) return;
+  const keep = new Set(S.history.map(d => d.id));
+  oldIds.filter(id => !keep.has(id)).forEach(delDay);
+  S.history.forEach(pushDay); await pushMain();
+}
+const save = () => {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {}
+  clearTimeout(saveT); saveT = setTimeout(pushMain, 400);
+};
+async function initSync() {
+  if (!window.claude || !window.claude.use) return;
+  try {
+    const [d, user] = await Promise.all([claude.use('db'), claude.use('user')]);
+    if (!d || !user) return;
+    const id = await user.id(); const b = 'data/users/' + id;
+    let ms, ds;
+    for (let i = 0; i < 4; i++) {
+      [ms, ds] = await Promise.all([d.doc(b + '/app').get(), d.collection(b + '/lists/days').get()]);
+      if (ms.exists || !(ms.metadata && ms.metadata.fromCache)) break;
+      await new Promise(r => setTimeout(r, 3000));
+    }
+    if (!ms.exists && ms.metadata && ms.metadata.fromCache) return; // incertain : on n'écrase rien
+    db = d; base = b;
+    $('dataTxt').textContent = 'Tes données sont enregistrées dans ton compte Claude, en privé : tu les retrouves sur tous tes appareils.';
+    if (ms.exists) {
+      const remote = Object.assign(defaultState(), plain(ms.data()));
+      // si des entrées ont été ajoutées pendant le chargement, on les garde
+      if (remote.current.id === S.current.id) {
+        const ids = new Set(remote.current.entries.map(e => e.id));
+        remote.current.entries.push(...S.current.entries.filter(e => !ids.has(e.id)));
+      }
+      remote.history = ds.docs.map(x => plain(x.data())).sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt));
+      S = remote; save(); render(); checkNewDay();
+    } else {
+      await pushAll(); // première ouverture : on envoie ce qui existe déjà sur l'appareil
+    }
+  } catch (e) { console.warn('sync indisponible', e); }
+}
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
 /* ================= Utilitaires ================= */
@@ -354,6 +408,7 @@ function closeDay() {
   if (!isEmpty(d)) {
     S.history.unshift({ ...d, endedAt: new Date().toISOString(), eaten: t.eaten, sport: t.sport,
       target: budgetFor(t.sport, c), tdee: Math.round(c.tdee + t.sport) });
+    pushDay(S.history[0]);
   }
   S.current = newDay(); S.snoozeUntil = 0; save(); render();
 }
@@ -555,7 +610,7 @@ function renderHistory() {
 $('histList').onclick = ev => {
   const b = ev.target.closest('[data-delday]'); if (!b) return;
   confirmSheet('Supprimer cette journée ?', 'Elle sera retirée de l\'historique et des statistiques.', 'Supprimer', () => {
-    S.history = S.history.filter(d => d.id !== b.dataset.delday); save(); render();
+    S.history = S.history.filter(d => d.id !== b.dataset.delday); delDay(b.dataset.delday); save(); render();
   }, true);
 };
 
@@ -658,6 +713,10 @@ $('pAddEx').onchange = () => { S.profile.addExercise = $('pAddEx').checked; save
 $('favList').onclick = ev => { const b = ev.target.closest('[data-delfav]'); if (!b) return; S.favorites.splice(+b.dataset.delfav, 1); save(); render(); };
 
 $('exportBtn').onclick = async () => {
+  if (window.top !== window) { // dans claude.ai, les téléchargements sont bloqués : on copie
+    try { await navigator.clipboard.writeText(JSON.stringify(S)); toast('Données copiées 📋'); } catch { toast('Copie impossible'); }
+    return;
+  }
   const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
   const name = `objectif-sauvegarde-${dayKey(new Date())}.json`;
   const file = new File([blob], name, { type: 'application/json' });
@@ -670,11 +729,11 @@ $('importFile').onchange = async () => {
   try {
     const data = JSON.parse(await f.text());
     if (!data.profile || !data.current) throw 0;
-    confirmSheet('Restaurer la sauvegarde ?', 'Tes données actuelles seront remplacées.', 'Restaurer', () => { S = Object.assign(defaultState(), data); save(); render(); toast('Sauvegarde restaurée ✅'); });
+    confirmSheet('Restaurer la sauvegarde ?', 'Tes données actuelles seront remplacées.', 'Restaurer', () => { const old = S.history.map(d => d.id); S = Object.assign(defaultState(), data); save(); pushAll(old); render(); toast('Sauvegarde restaurée ✅'); });
   } catch { toast('Fichier invalide'); }
   $('importFile').value = '';
 };
-$('resetBtn').onclick = () => confirmSheet('Tout effacer ?', 'Profil, journal, historique et pesées seront supprimés définitivement.', 'Tout effacer', () => { S = defaultState(); save(); render(); }, true);
+$('resetBtn').onclick = () => confirmSheet('Tout effacer ?', 'Profil, journal, historique et pesées seront supprimés définitivement.', 'Tout effacer', () => { const old = S.history.map(d => d.id); S = defaultState(); save(); pushAll(old); render(); }, true);
 
 /* ================= Boucle principale ================= */
 function render() {
@@ -687,12 +746,13 @@ function render() {
 }
 render();
 checkNewDay();
+initSync();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { checkNewDay(); render(); } });
 window.addEventListener('pageshow', checkNewDay);
 
 // Message d'accueil la toute première fois
-if (!localStorage.getItem(KEY + '-welcomed')) {
-  localStorage.setItem(KEY + '-welcomed', '1');
+let welcomed = true; try { welcomed = !!localStorage.getItem(KEY + '-welcomed'); localStorage.setItem(KEY + '-welcomed', '1'); } catch {}
+if (!welcomed) {
   setTimeout(() => openSheet(`<h3>👋 Bienvenue</h3>
     <p style="margin:0 0 8px">Ton objectif de départ est de <b>${fmt(calc().target)} kcal/jour</b>, calculé pour un homme de 19 ans, 90 kg et 1,77 m, qui marche environ 10 000 pas par jour.</p>
     <p class="muted small" style="margin:0">Va dans <b>Profil</b> pour voir le calcul détaillé ou changer tes réglages : l'objectif s'ajuste tout seul.</p>
@@ -703,7 +763,7 @@ if (!localStorage.getItem(KEY + '-welcomed')) {
   });
 }
 
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && window.top === window && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
 </html>
