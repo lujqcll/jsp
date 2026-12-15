@@ -967,16 +967,31 @@ function finishTimer() {
   const c = run.c, mins = (Date.now() - run.started) / 60000;
   stopTimer(true);
   beep(1175, 0.2); setTimeout(() => beep(1400, 0.4), 250);
-  // Estimation : ~8 MET pendant le travail, ~3 MET pendant les repos (circuit au poids du corps)
+  // Estimation en MET (dépense ÷ repos) selon l'intensité ressentie.
+  // Repos courts : le cœur reste haut, donc le MET de repos monte avec l'intensité.
   const workH = c.exercises * c.rounds * c.work / 3600, totalH = buildPlan(c).reduce((a, p) => a + p.dur, 0) / 3600;
-  const est = Math.round((8 * workH + 3 * (totalH - workH)) * S.profile.weight);
+  const INT = [['Modérée', 6, 2.5], ['Intense', 8, 3.5], ['À fond', 10, 4.5]];
+  const estFor = i => Math.round((INT[i][1] * workH + INT[i][2] * (totalH - workH)) * S.profile.weight);
+  let lvl = +(S.timer.intensity ?? 1);
+  const est = estFor(lvl);
   openSheet(`<h3>💪 Séance terminée !</h3>
     <p class="muted" style="margin:0 0 10px">${c.exercises} exercices × ${c.rounds} rounds · ${Math.round(mins)} min</p>
+    <label class="f">Intensité ressentie</label>
+    <div class="seg" id="tInt">${INT.map((x, i) => `<button data-i="${i}" class="${i === lvl ? 'on' : ''}">${x[0]}</button>`).join('')}</div>
+    <div class="hint" id="tIntHint"></div>
     <label class="f">Calories à noter (estimation, modifiable)</label>
     <input id="tKcal" class="num" inputmode="numeric" value="${est}" style="font-size:20px;font-weight:600">
     <div class="hint">Comme tes autres séances, les 3/4 s'ajoutent à ton maximum du jour (selon ton réglage).</div>
     <div class="btns"><button id="tAdd">Ajouter à ma journée</button><button class="soft" id="tNo">Ne pas noter</button></div>`);
+  const hints = ['Tu pouvais encore parler pendant l\'effort.', 'Essoufflé, mais tu gardais un rythme régulier.', 'Tu donnais tout à chaque intervalle, épuisé à la fin.'];
+  $('tIntHint').textContent = hints[lvl];
+  $('tInt').onclick = ev => {
+    const b = ev.target.closest('button'); if (!b) return; lvl = +b.dataset.i;
+    [...$('tInt').children].forEach(x => x.classList.toggle('on', x === b));
+    $('tKcal').value = estFor(lvl); $('tIntHint').textContent = hints[lvl];
+  };
   $('tAdd').onclick = () => {
+    S.timer.intensity = lvl; save();
     const k = Math.round(num($('tKcal').value)); closeSheet();
     if (k > 0) addEntry({ type: 'sport', kcal: k, name: `Circuit ${c.exercises}×${c.rounds} (${c.work}/${c.rest}s)` });
   };
