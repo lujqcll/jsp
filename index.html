@@ -244,7 +244,7 @@ details summary::-webkit-details-marker{display:none}
       <input id="wKg" inputmode="decimal" placeholder="Poids en kg" class="num" style="font-size:20px;font-weight:600">
       <button type="submit">Enregistrer</button>
     </form>
-    <div class="hint">Astuce : pèse-toi le matin, à jeun, après être allé aux toilettes. Regarde la <b>tendance</b> (ligne lissée), pas le chiffre du jour : le poids varie de ±1 kg selon l'eau et le sel.</div>
+    <div class="hint">Astuce : pèse-toi le matin, à jeun, après être allé aux toilettes. Le poids varie de ±1 kg d'un jour à l'autre selon l'eau et le sel : regarde l'évolution sur plusieurs semaines, pas une seule pesée.</div>
   </div>
   <div class="card">
     <h2>Progression</h2>
@@ -367,7 +367,6 @@ details summary::-webkit-details-marker{display:none}
 'use strict';
 /* ================= Stockage ================= */
 const KEY = 'objectif-kcal-v1';
-const KCAL_PER_KG = 7700; // énergie approximative d'1 kg de graisse corporelle
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const newDay = () => ({ id: uid(), startedAt: new Date().toISOString(), entries: [] });
 
@@ -471,10 +470,7 @@ function calc(p = S.profile) {
   const floored = target < floor; if (floored) target = floor;
   const realDeficit = tdee - target;
   const bmi = w / ((h / 100) ** 2);
-  const weekly = realDeficit * 7 / KCAL_PER_KG;     // kg/semaine
-  const toLose = Math.max(0, w - p.goalWeight);
-  const weeks = weekly > 0 ? toLose / weekly : Infinity;
-  return { bmr, tdee, target, floor, floored, realDeficit, bmi, weekly, toLose, weeks };
+  return { bmr, tdee, target, floor, floored, realDeficit, bmi };
 }
 function dayTotals(day) {
   let eaten = 0, sport = 0, walk = 0;
@@ -729,12 +725,9 @@ $('histList').onclick = ev => {
 };
 
 /* ================= Rendu : Poids ================= */
-function trend(ws) { // moyenne mobile exponentielle (lisse les variations d'eau)
-  let t = null; return ws.map(w => (t = t === null ? w.kg : t + 0.25 * (w.kg - t)));
-}
 function lineChart(ws, goal) {
   if (ws.length < 2) return '<p class="muted small" style="margin:0">Le graphique apparaîtra dès la 2ᵉ pesée.</p>';
-  const W = 340, H = 180, padL = 30, padB = 18, tr = trend(ws);
+  const W = 340, H = 180, padL = 30, padB = 18;
   const t0 = new Date(ws[0].date).getTime(), t1 = Math.max(new Date(ws[ws.length - 1].date).getTime(), t0 + 864e5);
   const vals = [...ws.map(w => w.kg), goal];
   const lo = Math.floor(Math.min(...vals) - 1), hi = Math.ceil(Math.max(...vals) + 1);
@@ -744,25 +737,24 @@ function lineChart(ws, goal) {
   const step = Math.max(1, Math.ceil((hi - lo) / 5));
   for (let v = lo; v <= hi; v += step) s += `<line x1="${padL}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="0" y="${y(v) + 3}">${v}</text>`;
   s += `<line x1="${padL}" x2="${W}" y1="${y(goal)}" y2="${y(goal)}" stroke="var(--green)" stroke-dasharray="4 4"/><text x="${W - 4}" y="${y(goal) - 4}" text-anchor="end" style="fill:var(--green)">objectif ${fmt1(goal)}</text>`;
-  s += `<polyline fill="none" stroke="var(--blue)" stroke-width="2.5" stroke-linejoin="round" points="${ws.map((w, i) => `${x(w.date)},${y(tr[i])}`).join(' ')}"/>`;
-  s += ws.map(w => `<circle cx="${x(w.date)}" cy="${y(w.kg)}" r="3" fill="var(--muted)" opacity=".7"/>`).join('');
+  s += `<polyline fill="none" stroke="var(--blue)" stroke-width="2.5" stroke-linejoin="round" points="${ws.map(w => `${x(w.date)},${y(w.kg)}`).join(' ')}"/>`;
+  s += ws.map(w => `<circle cx="${x(w.date)}" cy="${y(w.kg)}" r="3.5" fill="var(--blue)"/>`).join('');
   s += `<text x="${padL}" y="${H - 3}">${new Date(t0).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</text>`;
   s += `<text x="${W - 4}" y="${H - 3}" text-anchor="end">${new Date(t1).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</text>`;
-  return s + '</svg><div class="hint">Points gris : pesées · ligne bleue : tendance lissée</div>';
+  return s + '</svg><div class="hint">Chaque point est une de tes pesées.</div>';
 }
 function renderWeight() {
   const ws = [...S.weights].sort((a, b) => new Date(a.date) - new Date(b.date));
-  const p = S.profile, c = calc();
-  const start = ws.length ? ws[0].kg : p.weight, cur = ws.length ? trend(ws).pop() : p.weight;
+  const p = S.profile;
+  // Uniquement les chiffres de la balance : aucune estimation
+  const start = ws.length ? ws[0].kg : p.weight, cur = ws.length ? ws[ws.length - 1].kg : p.weight;
+  const lowest = ws.length ? Math.min(...ws.map(w => w.kg)) : p.weight;
   const lost = start - cur, left = Math.max(0, cur - p.goalWeight);
-  let eta = '—';
-  if (isFinite(c.weeks) && left > 0) { const d = new Date(Date.now() + left / c.weekly * 7 * 864e5); eta = d.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }); }
-  else if (left <= 0) eta = 'Atteint 🎉';
   $('wStats').innerHTML = `
-    <div class="tile"><b class="num">${fmt1(cur)} kg</b><span>Tendance actuelle</span></div>
+    <div class="tile"><b class="num">${fmt1(cur)} kg</b><span>Dernière pesée</span></div>
     <div class="tile"><b class="num" style="color:${lost >= 0 ? 'var(--green)' : 'var(--red)'}">${lost >= 0 ? '−' : '+'}${fmt1(Math.abs(lost))} kg</b><span>Depuis le début (${fmt1(start)} kg)</span></div>
-    <div class="tile"><b class="num">${fmt1(left)} kg</b><span>Restant jusqu'à ${fmt1(p.goalWeight)} kg</span></div>
-    <div class="tile"><b style="font-size:17px;text-transform:capitalize">${eta}</b><span>Date estimée (≈ ${fmt1(c.weekly)} kg/sem)</span></div>`;
+    <div class="tile"><b class="num">${left > 0 ? fmt1(left) + ' kg' : 'Atteint 🎉'}</b><span>Restant jusqu'à ${fmt1(p.goalWeight)} kg</span></div>
+    <div class="tile"><b class="num">${fmt1(lowest)} kg</b><span>Pesée la plus basse</span></div>`;
   $('wChart').innerHTML = lineChart(ws, p.goalWeight);
   $('wList').innerHTML = ws.length ? [...ws].reverse().map((w, i, arr) => {
     const prev = arr[i + 1], d = prev ? w.kg - prev.kg : 0;
@@ -805,15 +797,14 @@ function renderProfile() {
     <p class="small" style="margin:8px 0 4px"><b>2. Dépense totale (TDEE)</b> — on multiplie par ton niveau d'activité (${esc(actLabel)}, ×${p.activity.toLocaleString('fr-FR')}) :</p>
     <div class="formula">${fmt(c.bmr)} × ${p.activity.toLocaleString('fr-FR')} = <b>${fmt(c.tdee)} kcal</b></div>
     <p class="small" style="margin:8px 0 4px">C'est ce que tu dois manger pour <b>maintenir</b> ton poids.</p>
-    <p class="small" style="margin:8px 0 4px"><b>3. Déficit</b> — 1 kg de graisse ≈ 7 700 kcal. Manger ${fmt(p.deficit)} kcal de moins par jour :</p>
-    <div class="formula">${fmt(c.tdee)} − ${fmt(p.deficit)} ≈ <b>${fmt(c.target)} kcal/jour</b><br>${fmt(c.realDeficit)} × 7 ÷ 7 700 ≈ <b>${fmt1(c.weekly)} kg perdus/semaine</b></div>
+    <p class="small" style="margin:8px 0 4px"><b>3. Déficit</b> — pour perdre du poids, on mange ${fmt(p.deficit)} kcal de moins que ce maintien :</p>
+    <div class="formula">${fmt(c.tdee)} − ${fmt(p.deficit)} ≈ <b>${fmt(c.target)} kcal/jour</b></div>
     ${c.floored ? `<p class="small" style="color:var(--orange)">⚠️ Le déficit choisi te ferait descendre sous ${c.floor} kcal : l'objectif est bloqué à ce plancher de sécurité.</p>` : ''}
     <p class="small" style="margin:8px 0 4px"><b>4. Marche et sport</b> — ce que tu notes chaque jour s'ajoute à cet objectif. Exemple avec 10 000 pas :</p>
     <div class="formula">10 000 pas ≈ ${fmt1(10000 * p.height * 0.415 / 100000)} km × 0,5 × ${fmt1(p.weight)} kg<br>≈ ${fmt(stepsToKcal(10000))} kcal → objectif du jour ≈ <b>${fmt(c.target + stepsToKcal(10000))} kcal</b></div>
     ${p.activity <= 1.2 && c.target < c.bmr ? `<p class="small" style="color:var(--orange)">⚠️ Sans marche ni sport, ${fmt(c.target)} kcal est sous ton métabolisme de base. Pense bien à noter tes pas : ils remontent ton objectif du jour.</p>` : c.target < c.bmr - 100 ? `<p class="small" style="color:var(--orange)">⚠️ Ton objectif est sous ton métabolisme de base : c'est dur à tenir longtemps et ça favorise la perte de muscle. Un rythme plus doux est conseillé.</p>` : ''}
-    <p class="small muted" style="margin:6px 0 12px">Pourquoi −750 : environ 0,7 kg par semaine, soit moins de 1 % du poids du corps par semaine. C'est la limite haute habituellement conseillée : on perd vite, mais surtout du gras, sans trop perdre de muscle ni avoir une faim permanente. Au-delà, le risque d'abandon et d'effet yo-yo augmente.</p>
+    <p class="small muted" style="margin:6px 0 12px">Pourquoi −750 : c'est la limite haute habituellement conseillée. On avance vite, mais surtout sur le gras, sans trop perdre de muscle ni avoir une faim permanente. Au-delà, le risque d'abandon et d'effet yo-yo augmente.</p>
     <div class="kv"><span>IMC</span><span class="num">${fmt1(c.bmi)} <span class="muted small">(${bmiCat})</span></span></div>
-    <div class="kv"><span>Pour atteindre ${fmt1(p.goalWeight)} kg</span><span class="num">${isFinite(c.weeks) && c.toLose > 0 ? '≈ ' + Math.ceil(c.weeks) + ' semaines' : '—'}</span></div>
     <p class="hint">L'objectif se recalcule à chaque pesée : plus tu maigris, moins ton corps dépense. Si ton poids ne baisse pas pendant 2 à 3 semaines alors que tu respectes l'objectif, passe au niveau d'activité inférieur.</p>`;
   $('favList').innerHTML = S.favorites.length ? S.favorites.map((f, i) => `<div class="entry"><div class="t"><div>⭐ ${esc(f.name)}</div></div><div class="k num">${fmt(f.kcal)}</div><button class="x" data-delfav="${i}">✕</button></div>`).join('') : '<p class="muted small" style="margin:0">Aucun favori.</p>';
 }
