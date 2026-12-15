@@ -12,7 +12,7 @@ Une web-app (PWA) qu'on installe sur iPhone depuis Safari. Elle marche hors conn
 - Ajout des calories en direct (repas, calcul depuis l'étiquette pour 100 g, favoris, ajouts récents).
 - Séances de sport (on peut choisir d'en ajouter la moitié au budget du jour).
 - **Journée non liée à minuit** : après 0 h, l'app demande à chaque ouverture si on passe à une nouvelle journée.
-- Historique : moyenne sur 7 jours, part des jours dans l'objectif, série en cours, déficit cumulé converti en kg, graphique sur 14 jours.
+- Historique : moyenne sur 7 jours, part des jours dans l'objectif, série en cours et meilleure série, graphique sur 14 jours.
 - Poids : tendance lissée, courbe, date estimée pour l'objectif. L'objectif calorique se recalcule à chaque pesée.
 - Minuteur par intervalles (exercices, rounds, travail/repos, bips) qui note la séance à la fin.
 - Sauvegarde et restauration au format JSON.

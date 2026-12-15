@@ -700,13 +700,13 @@ function renderHistory() {
   const last7 = H.slice(0, 7);
   const avg = last7.length ? last7.reduce((s, d) => s + d.eaten, 0) / last7.length : 0;
   const inTarget = H.filter(d => d.eaten <= d.target).length;
-  const deficit = H.reduce((s, d) => s + (d.tdee - d.eaten), 0);
   let streak = 0; for (const d of H) { if (d.eaten <= d.target) streak++; else break; }
+  let best = 0, run = 0; for (const d of H) { run = d.eaten <= d.target ? run + 1 : 0; best = Math.max(best, run); }
   $('histStats').innerHTML = `
     <div class="tile"><b class="num">${last7.length ? fmt(avg) : '—'}</b><span>Moyenne 7 derniers jours (kcal)</span></div>
     <div class="tile"><b class="num">${H.length ? Math.round(inTarget / H.length * 100) + ' %' : '—'}</b><span>Jours dans l'objectif (${inTarget}/${H.length})</span></div>
     <div class="tile"><b class="num">🔥 ${streak}</b><span>Série en cours (jours)</span></div>
-    <div class="tile"><b class="num" style="color:${deficit >= 0 ? 'var(--green)' : 'var(--red)'}">${deficit >= 0 ? '−' : '+'}${fmt1(Math.abs(deficit) / KCAL_PER_KG)} kg</b><span>Estimé d'après ton déficit cumulé (${fmt(deficit)} kcal)</span></div>`;
+    <div class="tile"><b class="num">🏆 ${best}</b><span>Meilleure série (jours)</span></div>`;
   $('histChart').innerHTML = barChart(H.slice(0, 14).reverse());
   $('histList').innerHTML = S.history.length ? S.history.map(d => {
     const diff = d.target - d.eaten;
