@@ -110,6 +110,26 @@ svg text{fill:var(--muted);font-size:10px}
 details summary{list-style:none;cursor:pointer}
 details summary::-webkit-details-marker{display:none}
 .hint{font-size:13px;color:var(--muted);margin-top:6px}
+
+/* minuteur */
+.stepper{display:flex;align-items:center;gap:6px}
+.stepper button{width:44px;height:44px;padding:0;font-size:22px}
+.stepper input{text-align:center;font-size:20px;font-weight:600}
+.tset{display:grid;grid-template-columns:minmax(0,1fr) 150px;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+.tset:first-of-type{border-top:0}
+#run{position:fixed;inset:0;z-index:40;display:none;flex-direction:column;align-items:center;justify-content:space-between;
+  padding:calc(24px + env(safe-area-inset-top)) 20px calc(28px + env(safe-area-inset-bottom));color:#fff;text-align:center;transition:background .3s}
+#run.open{display:flex}
+#run.work{background:#1f9d47}#run.rest{background:#0a63c9}#run.prep{background:#d97706}#run.rround{background:#6d3fc0}#run.done{background:#1c1c1e}
+#run .phase{font-size:28px;font-weight:800;letter-spacing:1px}
+#run .time{font-size:min(38vw,190px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+#run .ex{font-size:26px;font-weight:700}
+#run .meta{opacity:.85;font-size:16px}
+#run .tbar{height:8px;background:rgba(255,255,255,.3);border-radius:6px;overflow:hidden;width:100%;max-width:420px}
+#run .tbar i{display:block;height:100%;background:#fff}
+#run .ctrls{display:flex;gap:14px}
+#run .ctrls button{background:rgba(255,255,255,.22);color:#fff;width:70px;height:70px;border-radius:50%;font-size:26px;padding:0}
+#run .ctrls button.main{width:86px;height:86px;background:#fff;color:#111;font-size:32px}
 </style>
 </head>
 <body>
@@ -237,6 +257,24 @@ details summary::-webkit-details-marker{display:none}
   </div>
 </section>
 
+<!-- ============ MINUTEUR ============ -->
+<section class="tab" id="tab-timer">
+  <div class="card">
+    <h2>Séance par intervalles</h2>
+    <div id="tSets"></div>
+    <div class="row" style="margin-top:12px;justify-content:space-between">
+      <span class="muted small">Durée totale</span><b class="num" id="tTotal"></b>
+    </div>
+    <button class="block" id="tStart" style="margin-top:12px;font-size:18px;padding:14px">▶ Démarrer</button>
+  </div>
+  <div class="card">
+    <h2>Noms des exercices (facultatif)</h2>
+    <div id="tNames"></div>
+    <div class="hint">Le nom s'affiche en grand pendant la séance, avec l'exercice suivant pendant le repos.</div>
+  </div>
+  <p class="hint" style="text-align:center">Bips sur les 3 dernières secondes et à chaque changement.<br>Sur iPhone, désactive le mode silencieux pour entendre les bips.</p>
+</section>
+
 <!-- ============ PROFIL ============ -->
 <section class="tab" id="tab-profile">
   <div class="card">
@@ -298,10 +336,31 @@ details summary::-webkit-details-marker{display:none}
   <button data-tab="today" class="on"><span class="i">🍽️</span>Aujourd'hui</button>
   <button data-tab="history"><span class="i">📅</span>Historique</button>
   <button data-tab="weight"><span class="i">⚖️</span>Poids</button>
+  <button data-tab="timer"><span class="i">⏱️</span>Minuteur</button>
   <button data-tab="profile"><span class="i">👤</span>Profil</button>
 </nav>
 
 <div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
+<div id="run">
+  <div style="width:100%">
+    <div class="phase" id="rPhase"></div>
+    <div class="meta" id="rMeta" style="margin-top:4px"></div>
+  </div>
+  <div>
+    <div class="time" id="rTime">0</div>
+    <div class="ex" id="rEx"></div>
+    <div class="meta" id="rNext" style="margin-top:6px"></div>
+  </div>
+  <div style="width:100%;display:flex;flex-direction:column;align-items:center;gap:18px">
+    <div class="tbar"><i id="rBar"></i></div>
+    <div class="meta num" id="rLeft"></div>
+    <div class="ctrls">
+      <button id="rStop" aria-label="Arrêter">✕</button>
+      <button id="rPause" class="main" aria-label="Pause">❚❚</button>
+      <button id="rSkip" aria-label="Passer">⏭</button>
+    </div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -319,7 +378,8 @@ function defaultState() {
     history: [],
     weights: [{ id: uid(), date: new Date().toISOString(), kg: 90 }],
     favorites: [],
-    snoozeUntil: 0
+    snoozeUntil: 0,
+    timer: { exercises: 5, rounds: 5, work: 40, rest: 20, roundRest: 60, prep: 10, names: [] }
   };
 }
 let S;
@@ -467,7 +527,7 @@ function confirmSheet(title, text, okLabel, onOk, danger) {
 }
 
 /* ================= Onglets ================= */
-const TITLES = { today: "Aujourd'hui", history: 'Historique', weight: 'Poids', profile: 'Profil' };
+const TITLES = { today: "Aujourd'hui", history: 'Historique', weight: 'Poids', timer: 'Minuteur', profile: 'Profil' };
 let tab = 'today';
 document.querySelectorAll('nav.tabbar button').forEach(b => b.onclick = () => {
   tab = b.dataset.tab;
@@ -791,6 +851,152 @@ $('importFile').onchange = async () => {
 };
 $('resetBtn').onclick = () => confirmSheet('Tout effacer ?', 'Profil, journal, historique et pesées seront supprimés définitivement.', 'Tout effacer', () => { const old = S.history.map(d => d.id); S = defaultState(); save(); pushAll(old); render(); }, true);
 
+
+/* ================= Minuteur par intervalles ================= */
+const T_FIELDS = [
+  ['exercises', 'Exercices', 1, 1, 30, ''],
+  ['rounds', 'Rounds', 1, 1, 30, ''],
+  ['work', 'Travail', 5, 5, 600, 's'],
+  ['rest', 'Repos', 5, 0, 600, 's'],
+  ['roundRest', 'Repos entre rounds', 15, 0, 600, 's'],
+  ['prep', 'Préparation', 5, 0, 60, 's']
+];
+const tcfg = () => (S.timer = Object.assign({ exercises: 5, rounds: 5, work: 40, rest: 20, roundRest: 60, prep: 10, names: [] }, S.timer));
+const exName = (c, i) => (c.names[i] || '').trim() || `Exercice ${i + 1}`;
+const mmss = sec => { sec = Math.max(0, Math.round(sec)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
+
+function buildPlan(c) {
+  const plan = [];
+  if (c.prep > 0) plan.push({ type: 'prep', dur: c.prep, ex: 0, round: 1 });
+  for (let r = 1; r <= c.rounds; r++) for (let i = 0; i < c.exercises; i++) {
+    plan.push({ type: 'work', dur: c.work, ex: i, round: r });
+    const lastEx = i === c.exercises - 1, lastRound = r === c.rounds;
+    if (lastEx && lastRound) continue;
+    if (lastEx && c.roundRest > 0) plan.push({ type: 'rround', dur: c.roundRest, ex: 0, round: r + 1 });
+    else if (c.rest > 0) plan.push({ type: 'rest', dur: c.rest, ex: lastEx ? 0 : i + 1, round: lastEx ? r + 1 : r });
+  }
+  return plan;
+}
+
+function renderTimer() {
+  const c = tcfg();
+  $('tSets').innerHTML = T_FIELDS.map(([k, label, step, , , unit]) => `<div class="tset"><span>${label}</span>
+    <div class="stepper"><button class="soft" data-tk="${k}" data-d="-${step}">−</button>
+    <input class="num" inputmode="numeric" data-tin="${k}" value="${unit ? mmss(c[k]) : c[k]}" readonly>
+    <button class="soft" data-tk="${k}" data-d="${step}">+</button></div></div>`).join('');
+  const plan = buildPlan(c);
+  $('tTotal').textContent = mmss(plan.reduce((a, p) => a + p.dur, 0));
+  const names = $('tNames');
+  if (names.children.length !== c.exercises) {
+    names.innerHTML = Array.from({ length: c.exercises }, (_, i) =>
+      `<input data-tname="${i}" placeholder="Exercice ${i + 1}" value="${esc(c.names[i] || '')}" style="margin-top:${i ? 8 : 0}px">`).join('');
+  }
+}
+let holdT = null;
+function stepField(k, d) {
+  const c = tcfg(), f = T_FIELDS.find(x => x[0] === k);
+  c[k] = Math.min(f[4], Math.max(f[3], c[k] + d)); save(); renderTimer();
+}
+$('tSets').addEventListener('pointerdown', ev => {
+  const b = ev.target.closest('[data-tk]'); if (!b) return;
+  const k = b.dataset.tk, d = +b.dataset.d; stepField(k, d);
+  // appui long : ça défile
+  clearInterval(holdT); let n = 0; holdT = setInterval(() => { if (++n > 3) stepField(k, d); }, 120);
+});
+['pointerup', 'pointerleave', 'pointercancel'].forEach(e => document.addEventListener(e, () => clearInterval(holdT)));
+$('tNames').addEventListener('input', ev => {
+  const i = ev.target.dataset.tname; if (i === undefined) return;
+  tcfg().names[+i] = ev.target.value; save();
+});
+
+// --- son ---
+let actx = null;
+function beep(freq = 880, dur = 0.12, vol = 0.35) {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = freq; o.type = 'sine';
+    g.gain.setValueAtTime(vol, actx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
+    o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + dur);
+  } catch {}
+}
+
+// --- moteur (basé sur l'heure réelle : reste juste même si l'écran se met en veille) ---
+let run = null, wakeLock = null;
+const PHASE = { prep: 'PRÉPARE-TOI', work: 'TRAVAIL', rest: 'REPOS', rround: 'REPOS ENTRE ROUNDS', done: 'TERMINÉ' };
+async function keepAwake() { try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch {} }
+function startTimer() {
+  const c = tcfg(), plan = buildPlan(c);
+  if (!plan.length) return;
+  beep(660, 0.05, 0.01); // débloque le son sur iPhone (doit partir d'un appui)
+  run = { c, plan, idx: 0, end: Date.now() + plan[0].dur * 1000, paused: false, left: 0, lastBeep: null, started: Date.now() };
+  $('run').classList.add('open'); $('rPause').textContent = '❚❚';
+  keepAwake(); tick(); run.iv = setInterval(tick, 200);
+}
+function goTo(idx, at) {
+  run.idx = idx; run.lastBeep = null;
+  if (idx >= run.plan.length) return finishTimer();
+  run.end = at + run.plan[idx].dur * 1000;
+  const t = run.plan[idx].type;
+  if (t === 'work') beep(1175, 0.35); else beep(660, 0.35);
+}
+function tick() {
+  if (!run || run.paused) return;
+  const now = Date.now();
+  while (run && run.idx < run.plan.length && now >= run.end) goTo(run.idx + 1, run.end);
+  if (!run || run.idx >= run.plan.length) return;
+  const seg = run.plan[run.idx], leftMs = run.end - now, left = Math.ceil(leftMs / 1000);
+  if (left <= 3 && left >= 1 && run.lastBeep !== left) { run.lastBeep = left; beep(880, 0.12); }
+  drawRun(seg, left, leftMs);
+}
+function drawRun(seg, left, leftMs) {
+  const c = run.c, el = $('run');
+  el.className = 'open ' + seg.type;
+  $('rPhase').textContent = PHASE[seg.type];
+  $('rTime').textContent = left >= 60 ? mmss(left) : left;
+  $('rEx').textContent = seg.type === 'work' ? exName(c, seg.ex) : `Ensuite : ${exName(c, seg.ex)}`;
+  $('rMeta').textContent = `Round ${seg.round}/${c.rounds} · Exercice ${seg.ex + 1}/${c.exercises}`;
+  const next = run.plan.slice(run.idx + 1).find(p => p.type === 'work');
+  $('rNext').textContent = seg.type === 'work' ? (next ? `Puis : ${exName(c, next.ex)}` : 'Dernier effort ! 🔥') : '';
+  $('rBar').style.width = (100 - leftMs / (seg.dur * 1000) * 100) + '%';
+  const rest = run.plan.slice(run.idx + 1).reduce((a, p) => a + p.dur, 0) + leftMs / 1000;
+  $('rLeft').textContent = `Reste ${mmss(rest)} au total`;
+}
+function finishTimer() {
+  const c = run.c, mins = (Date.now() - run.started) / 60000;
+  stopTimer(true);
+  beep(1175, 0.2); setTimeout(() => beep(1400, 0.4), 250);
+  // Estimation : ~8 MET pendant le travail, ~3 MET pendant les repos (circuit au poids du corps)
+  const workH = c.exercises * c.rounds * c.work / 3600, totalH = buildPlan(c).reduce((a, p) => a + p.dur, 0) / 3600;
+  const est = Math.round((8 * workH + 3 * (totalH - workH)) * S.profile.weight);
+  openSheet(`<h3>💪 Séance terminée !</h3>
+    <p class="muted" style="margin:0 0 10px">${c.exercises} exercices × ${c.rounds} rounds · ${Math.round(mins)} min</p>
+    <label class="f">Calories à noter (estimation, modifiable)</label>
+    <input id="tKcal" class="num" inputmode="numeric" value="${est}" style="font-size:20px;font-weight:600">
+    <div class="hint">Comme tes autres séances, les 3/4 s'ajoutent à ton maximum du jour (selon ton réglage).</div>
+    <div class="btns"><button id="tAdd">Ajouter à ma journée</button><button class="soft" id="tNo">Ne pas noter</button></div>`);
+  $('tAdd').onclick = () => {
+    const k = Math.round(num($('tKcal').value)); closeSheet();
+    if (k > 0) addEntry({ type: 'sport', kcal: k, name: `Circuit ${c.exercises}×${c.rounds} (${c.work}/${c.rest}s)` });
+  };
+  $('tNo').onclick = closeSheet;
+}
+function stopTimer() {
+  if (!run) return; clearInterval(run.iv); run = null;
+  $('run').classList.remove('open');
+  try { wakeLock && wakeLock.release(); } catch {} wakeLock = null;
+}
+$('tStart').onclick = startTimer;
+$('rPause').onclick = () => {
+  if (!run) return;
+  if (run.paused) { run.paused = false; run.end = Date.now() + run.left; $('rPause').textContent = '❚❚'; keepAwake(); tick(); }
+  else { run.paused = true; run.left = run.end - Date.now(); $('rPause').textContent = '▶'; $('rPhase').textContent = 'PAUSE'; }
+};
+$('rSkip').onclick = () => { if (!run) return; const was = run.paused; run.paused = false; goTo(run.idx + 1, Date.now()); if (run) { if (was) { run.paused = true; run.left = run.end - Date.now(); } tick(); } };
+$('rStop').onclick = () => confirmSheet('Arrêter la séance ?', '', 'Arrêter', stopTimer, true);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && run && !run.paused) { keepAwake(); tick(); } });
+
 /* ================= Boucle principale ================= */
 function render() {
   $('htitle').textContent = TITLES[tab];
@@ -799,6 +1005,7 @@ function render() {
   if (tab === 'history') renderHistory();
   if (tab === 'weight') renderWeight();
   if (tab === 'profile') renderProfile();
+  if (tab === 'timer') renderTimer();
 }
 render();
 checkNewDay();
